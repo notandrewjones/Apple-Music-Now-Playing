@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Now Playing</title>
+<meta charset="UTF-8" />
+
+<style>
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+        background: transparent;
+        color: white;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+    }
+
+    #container {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        opacity: 1;
+        transition: opacity 0.5s ease;
+    }
+
+    /* Shared width for everything (RTA, playhead, artwork) */
+    .content-max {
+        width: 95vw;
+        max-width: 1600px;
+        margin: 0 auto;
+        box-sizing: border-box;
+    }
+
+    /* -----------------------------
+       RTA AREA (TOP)
+    ------------------------------*/
+    #rta-container {
+        width: 100%;
+        height: 50vh; /* visual height of RTA */
+        display: block;
+        justify-content: center;
+        align-items: center;
+        padding-top: 100px;
+		margin-top: 100px;
+        box-sizing: border-box;
+    }
+
+    #rta-wrapper {
+        height: 100%;
+    }
+
+    #rta {
+        width: 100%;
+        height: 100%;
+        display: block;
+    }
+
+    /* -----------------------------
+       PLAYHEAD + TIMES (MIDDLE)
+    ------------------------------*/
+    .progress-wrapper {
+        margin: 20px auto;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .time-row {
+        display: flex;
+        justify-content: space-between;
+        opacity: 0.85;
+        font-size: 25px;
+        padding: 0 4px;
+    }
+
+    .progress-container {
+        width: 100%;
+        height: 10px;
+        background: #333;
+        border-radius: 4px;
+        margin-top: 6px;
+        overflow: hidden;
+    }
+
+    .progress-bar {
+        width: 0%;
+        height: 100%;
+        background: white;
+        transition: width 0.15s linear;
+    }
+
+    /* -----------------------------
+       ARTWORK + TEXT (BOTTOM)
+    ------------------------------*/
+    .bottom-section {
+        width: 100%;
+        padding: 20px 0 15px 0;
+        display: flex;
+        justify-content: center;
+        box-sizing: border-box;
+    }
+
+    .bottom-inner {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 25px;
+    }
+
+    img {
+        width: 220px;
+        border-radius: 12px;
+        box-shadow: 0 0 25px #000;
+    }
+
+    #title {
+        font-size: 65px;
+        margin: 0;
+        font-weight: 600;
+    }
+
+    #artist {
+        font-size: 50px;
+        margin-top: 8px;
+        opacity: 0.8;
+    }
+	
+	#song-info {
+	    opacity: 1;
+	    transition: opacity 0.5s ease;
+	}
+
+	/* Leave artwork opacity alone — no fading */
+	#artwork-container {
+	    display: flex;
+	    align-items: center;
+	    justify-content: center;
+	}
+
+	/* Card flip styles (same as before) */
+	.artwork-flip {
+	    width: 220px;
+	    height: 220px;
+	    perspective: 1200px;
+	}
+
+	.artwork-inner {
+	    width: 100%;
+	    height: 100%;
+	    position: relative;
+	    transform-style: preserve-3d;
+	    transition: transform 0.8s ease;
+	}
+
+	.artwork-face {
+	    position: absolute;
+	    width: 100%;
+	    height: 100%;
+	    border-radius: 12px;
+	    backface-visibility: hidden;
+	    object-fit: cover;
+	    box-shadow: 0 0 25px #000;
+	}
+
+	.artwork-front { transform: rotateY(0deg); }
+	.artwork-back  { transform: rotateY(180deg); }
+
+	.artwork-inner.flip {
+	    transform: rotateY(180deg);
+	}
+	
+	#title {
+	    opacity: 1;
+	    transition: opacity 0.35s ease;
+	    white-space: nowrap;
+	}
+	
+	#title::after {
+	    content: "";
+	    display: inline-block;
+	    width: 2px;
+	}
+	
+	#artist {
+	    opacity: 1;
+	    transition: opacity 0.35s ease;
+	    white-space: nowrap;
+	}
+	
+	#artist::after {
+	    content: "";
+	    display: inline-block;
+	    width: 2px;
+	}
+	
+	
+	
+	
+</style>
+
+</head>
+<body>
+
+<div id="container">
+
+    <!-- RTA at the top, aligned with content-max -->
+    <div id="rta-container">
+        <div id="rta-wrapper" class="content-max">
+            <canvas id="rta" width="1920" height="1080"></canvas>
+        </div>
+    </div>
+
+    <!-- Progress bar in the middle, same width/align as RTA -->
+    <div class="progress-wrapper content-max">
+        <div class="time-row">
+            <span id="elapsed">00:00</span>
+            <span id="remaining">00:00</span>
+        </div>
+        <div class="progress-container">
+            <div id="progress" class="progress-bar"></div>
+        </div>
+    </div>
+
+	<!-- Artwork + Title + Artist at the bottom, aligned with playhead -->
+	<div class="bottom-section">
+	    <div class="bottom-inner content-max">
+
+	        <div id="artwork-container">
+	            <div class="artwork-flip">
+	                <div class="artwork-inner" id="artwork-inner">
+	                    <img class="artwork-face artwork-front" id="art-front" src="">
+	                    <img class="artwork-face artwork-back" id="art-back" src="">
+	                </div>
+	            </div>
+	        </div>
+
+	        <div id="song-info">
+	            <h1 id="title"></h1>
+	            <h2 id="artist"></h2>
+	        </div>
+
+	    </div>
+	</div>
+	
+    
+
+</div>
+
+
+<script>
+console.log("Now Playing UI script loaded");
+
+/* ============================================================
+   TRACK METADATA FETCHING
+============================================================ */
+let currentTrackId = null;
+let total = 0;
+let elapsed = 0;
+let lastUpdateTime = performance.now();
+let showingFront = true; // front is visible at start
+
+
+async function fetchStatus() {
+    try {
+        const res = await fetch("http://localhost:3000/current");
+        console.log("FETCH /current status:", res.status);
+        const data = await res.json();
+        console.log("JSON from /current:", data);
+
+        if (!data || data.playing === false) return;
+
+        const newTrackId = `${data.title}--${data.artist}--${data.album}`;
+
+        if (newTrackId !== currentTrackId) {
+            currentTrackId = newTrackId;
+            fadeOutThenIn(data);
+        }
+
+        const newTotal = Number(data.total);
+        const newElapsed = Number(data.elapsed);
+
+        if (isFinite(newTotal) && newTotal > 0) total = newTotal;
+        if (isFinite(newElapsed) && newElapsed >= 0) elapsed = newElapsed;
+
+        lastUpdateTime = performance.now();
+
+    } catch (err) {
+        console.error("Fetch error:", err);
+    }
+}
+
+function fadeOutThenIn(data) {
+    const info = document.getElementById("song-info");
+
+    // Fade text (NOT artwork)
+    info.style.opacity = 0;
+
+    setTimeout(() => {
+
+		// TEXT FADE + TYPEWRITER ANIMATION
+		const titleEl = document.getElementById("title");
+		const artistEl = document.getElementById("artist");
+
+		titleEl.style.opacity = 0;
+		artistEl.style.opacity = 0;
+
+		setTimeout(() => {
+
+		    const newTitle = data.title ?? "";
+		    const newArtist = data.artist ?? "";
+
+		    // Typewriter title
+		    typeWriter(titleEl, newTitle, 22);
+
+		    // Typewriter artist slightly delayed for elegance (optional)
+		    setTimeout(() => {
+		        typeWriter(artistEl, newArtist, 22);
+		    }, 80);
+
+		    // Fade both back in
+		    setTimeout(() => {
+		        titleEl.style.opacity = 1;
+		        artistEl.style.opacity = 1;
+		    }, 120);
+
+		}, 300); // sync with artwork flip
+		
+        
+
+        /* ---------------------
+           ARTWORK FLIP LOGIC
+        --------------------- */
+
+        const inner = document.getElementById("artwork-inner");
+        const front = document.getElementById("art-front");
+        const back  = document.getElementById("art-back");
+
+        const newArt = (data.art && data.art.length > 50)
+            ? "data:image/png;base64," + data.art
+            : "";
+
+        if (showingFront) {
+            // FRONT is visible → load new art into BACK
+            back.src = newArt;
+
+            // flip to show back
+            inner.classList.add("flip");
+
+            // update tracker
+            showingFront = false;
+
+        } else {
+            // BACK is visible → load new art into FRONT
+            front.src = newArt;
+
+            // flip to show front
+            inner.classList.remove("flip");
+
+            // update tracker
+            showingFront = true;
+        }
+
+        /* ---------------------
+           END ARTWORK FLIP
+        --------------------- */
+
+        info.style.opacity = 1;
+
+    }, 300);
+}
+
+function typeWriter(element, text, speed = 22) {
+    element.innerText = "";
+    let i = 0;
+
+    function step() {
+        if (i <= text.length) {
+            element.innerText = text.substring(0, i);
+            i++;
+            requestAnimationFrame(step);
+        }
+    }
+    step();
+}
+
+
+
+
+
+
+/* ============================================================
+   WEBGL RTA — FIXED INTERNAL 1920x1080
+   + Subtle EDM-style bass boost (preset 3)
+============================================================ */
+const NUM_BARS = 50;
+let smoothedBands = new Array(NUM_BARS).fill(0);
+
+// Visual tuning knobs
+const BASS_BOOST_MAX = 1.3;  // max extra gain at the very lowest bar
+const BASS_FOCUS = 5.0;      // how strongly the boost is focused to the low end
+const HIGH_SPARKLE = 0.12;   // slight lift on highs so they don't die
+const GLOBAL_CURVE = 1;    // overall curve (lower = more dramatic)
+
+const rtaCanvas = document.getElementById("rta");
+let gl = rtaCanvas.getContext("webgl", { alpha: true, antialias: true });
+let rtaProgram = null;
+let positionBuffer = null;
+
+function createShader(gl, type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+        console.error("Shader compile error:", gl.getShaderInfoLog(s));
+    }
+    return s;
+}
+
+function createProgram(gl, vs, fs) {
+    const p = gl.createProgram();
+    const v = createShader(gl, gl.VERTEX_SHADER, vs);
+    const f = createShader(gl, gl.FRAGMENT_SHADER, fs);
+    gl.attachShader(p, v);
+    gl.attachShader(p, f);
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        console.error("Program link error:", gl.getProgramInfoLog(p));
+    }
+    return p;
+}
+
+function initWebGL() {
+    if (!gl) {
+        console.warn("WebGL not supported.");
+        return;
+    }
+
+    const vs = `
+        attribute vec2 a_position;
+        void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
+    `;
+
+    const fs = `
+        precision mediump float;
+        void main() { gl_FragColor = vec4(1.0,1.0,1.0,1.0); }
+    `;
+
+    rtaProgram = createProgram(gl, vs, fs);
+    positionBuffer = gl.createBuffer();
+
+    // Fixed internal resolution
+    gl.viewport(0, 0, 1920, 1080);
+    gl.clearColor(0.0, 0.0, 0.0, 0.0);
+}
+
+initWebGL();
+
+/* WebSocket: receive FFT bands */
+function connectRTA() {
+    if (!gl) return;
+    const ws = new WebSocket("ws://localhost:8081");
+
+    ws.onopen = () => {
+        console.log("RTA WebSocket connected");
+    };
+
+    ws.onmessage = (event) => {
+        try {
+            const data = JSON.parse(event.data);
+            if (!data.bands || !Array.isArray(data.bands)) return;
+            for (let i = 0; i < NUM_BARS; i++) {
+                const v = data.bands[i] ?? 0;
+                smoothedBands[i] = smoothedBands[i] * 0.6 + v * 0.4;
+            }
+        } catch (e) {
+            console.error("RTA WebSocket parse error:", e);
+        }
+    };
+
+    ws.onclose = () => {
+        console.warn("RTA WebSocket closed, reconnecting...");
+        setTimeout(connectRTA, 1500);
+    };
+
+    ws.onerror = (err) => {
+        console.error("RTA WebSocket error:", err);
+    };
+}
+
+connectRTA();
+
+/* Draw RTA bars with subtle EDM bass bias */
+function drawRTA() {
+    if (!gl || !rtaProgram) return;
+
+    const verts = [];
+    const barWidth = 2 / NUM_BARS;
+
+    for (let i = 0; i < NUM_BARS; i++) {
+
+        // Smoothed band value from server
+        let v = smoothedBands[i];
+        if (!isFinite(v) || v < 0) v = 0;
+        if (v > 1) v = 1;
+
+        // Mild visual curve (optional)
+        v = Math.pow(v, 0.9);
+
+        // Scale to clip space (−1 to +1)
+        const height = v * 2.0;   // 0 → full height
+
+        // Bar geometry
+        const x0 = -1 + i * barWidth + barWidth * 0.12;
+        const x1 = x0 + barWidth * 0.76;
+        const y0 = -1;
+        const y1 = y0 + height;
+
+        verts.push(
+            x0, y0,  x1, y0,  x1, y1,
+            x0, y0,  x1, y1,  x0, y1
+        );
+    }
+
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(rtaProgram);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+
+    const posLoc = gl.getAttribLocation(rtaProgram, "a_position");
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+    gl.drawArrays(gl.TRIANGLES, 0, verts.length / 2);
+}
+
+
+
+/* ============================================================
+   MAIN ANIMATION LOOP + TIME GUARD
+============================================================ */
+function animate() {
+    const now = performance.now();
+    const dt = (now - lastUpdateTime) / 1000;
+    lastUpdateTime = now;
+
+    elapsed += dt;
+    if (!isFinite(elapsed) || elapsed < 0) elapsed = 0;
+    if (isFinite(total) && total > 0 && elapsed > total) elapsed = total;
+
+    const safeElapsed = isFinite(elapsed) && elapsed >= 0 ? elapsed : 0;
+    const rawRemaining = isFinite(total) ? (total - elapsed) : 0;
+    const safeRemaining = rawRemaining > 0 ? rawRemaining : 0;
+
+    // Times
+    document.getElementById("elapsed").innerText =
+        new Date(safeElapsed * 1000).toISOString().substring(14, 19);
+
+    document.getElementById("remaining").innerText =
+        new Date(safeRemaining * 1000).toISOString().substring(14, 19);
+
+    // Progress bar
+    const pct = (isFinite(total) && total > 0)
+        ? (safeElapsed / total) * 100
+        : 0;
+    document.getElementById("progress").style.width = pct + "%";
+
+    // RTA
+    drawRTA();
+
+    requestAnimationFrame(animate);
+}
+
+setInterval(fetchStatus, 1000);
+fetchStatus();
+animate();
+
+</script>
+</body>
+</html>

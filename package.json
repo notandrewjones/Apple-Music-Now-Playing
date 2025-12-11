@@ -1,0 +1,20 @@
+{
+  "name": "apple-music-now-playing-rta",
+  "version": "1.0.0",
+  "description": "",
+  "main": "rta-server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.2.1",
+    "fft-js": "^0.0.12",
+    "mic": "^2.1.2",
+    "ws": "^8.18.3"
+  }
+}
