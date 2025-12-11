@@ -273,19 +273,22 @@ function setupFadeAndScroll(textEl, wrapperEl, fullText) {
     textEl.innerText = fullText;
 
     const wrapperWidth = wrapperEl.clientWidth;
-    const textWidth    = textEl.scrollWidth;
+    const textWidth = textEl.scrollWidth;
 
-    // Restore whatever the typewriter has drawn (or empty at first)
+    // restore typed content
     textEl.innerText = original;
 
-    // If it all fits, remove any mask and bail; no scroll needed
-    if (textWidth <= wrapperWidth) {
+    // determine overflow
+    const overflowing = textWidth > wrapperWidth;
+
+    // 2) Apply fade only if overflowing
+    if (!overflowing) {
         wrapperEl.style.maskImage = "none";
         wrapperEl.style.webkitMaskImage = "none";
-        return;
+        return;                     // ⬅️ CRITICAL: no scroll, no loop
     }
 
-    // 2) Apply fade mask at the RIGHT EDGE of the wrapper
+    // Fade mask
     const gradient = `
         linear-gradient(
             to right,
@@ -294,31 +297,35 @@ function setupFadeAndScroll(textEl, wrapperEl, fullText) {
             rgba(0,0,0,0) 100%
         )
     `;
-
     wrapperEl.style.maskImage = gradient;
     wrapperEl.style.webkitMaskImage = gradient;
 
-    // 3) Set up scrolling loop using measured widths
-    const distance = -(textWidth - wrapperWidth + 40);  // 40px padding so fade eats the tail nicely
+    // 3) Scrolling loop — ONLY when overflowing
+    const distance = -(textWidth - wrapperWidth + 40);
 
     function loop() {
-        // Scroll to left
-        textEl.style.transition = "transform 2s linear";  // fast-ish
-        textEl.style.transform  = `translateX(${distance}px)`;
+        // re-check in case browser resized or new track changed
+        const stillOverflowing = textEl.scrollWidth > wrapperEl.clientWidth;
+        if (!stillOverflowing) return;   // ⬅️ stops scroll when no longer needed
+
+        // Scroll
+        textEl.style.transition = "transform 3s linear";
+        textEl.style.transform = `translateX(${distance}px)`;
 
         // Snap back
         setTimeout(() => {
             textEl.style.transition = "transform 0.5s ease-out";
-            textEl.style.transform  = "translateX(0px)";
-        }, 2100);
+            textEl.style.transform = "translateX(0px)";
+        }, 3100);
 
-        // Repeat
-        setTimeout(loop, 8000);
+        // Repeat after 8 seconds
+        setTimeout(loop, 10000);
     }
 
-    // Give the typewriter 2–2.5s to mostly finish
+    // initial start after typewriter finishes
     setTimeout(loop, 4000);
 }
+
 
 /* ============================================================
    TRACK MANAGEMENT
