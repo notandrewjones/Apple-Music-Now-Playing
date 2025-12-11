@@ -75,6 +75,7 @@
     .progress-bar {
         width: 0%;
         height: 100%;
+        /* default: white – JS will override with color→white gradient */
         background: white;
         transition: width 0.15s linear;
     }
@@ -244,6 +245,13 @@
 console.log("Now Playing UI script loaded");
 
 /* ============================================================
+   GLOBAL COLOR TOGGLE
+   Set to true to enable artwork-based color accents.
+============================================================ */
+const USE_ACCENT_COLOR = true;   // <--- flip whenever you want
+
+
+/* ============================================================
    TYPEWRITER
 ============================================================ */
 function typeWriter(el, text, speed = 22) {
@@ -285,10 +293,10 @@ function setupFadeAndScroll(textEl, wrapperEl, fullText) {
     if (!overflowing) {
         wrapperEl.style.maskImage = "none";
         wrapperEl.style.webkitMaskImage = "none";
-        return;                     // ⬅️ CRITICAL: no scroll, no loop
+        return;                     // ⬅️ no scroll if it fits
     }
 
-    // Fade mask
+    // Fade mask at right edge
     const gradient = `
         linear-gradient(
             to right,
@@ -304,28 +312,123 @@ function setupFadeAndScroll(textEl, wrapperEl, fullText) {
     const distance = -(textWidth - wrapperWidth + 40);
 
     function loop() {
-        // re-check in case browser resized or new track changed
         const stillOverflowing = textEl.scrollWidth > wrapperEl.clientWidth;
-        if (!stillOverflowing) return;   // ⬅️ stops scroll when no longer needed
+        if (!stillOverflowing) return;
 
-        // Scroll
         textEl.style.transition = "transform 3s linear";
         textEl.style.transform = `translateX(${distance}px)`;
 
-        // Snap back
         setTimeout(() => {
             textEl.style.transition = "transform 0.5s ease-out";
             textEl.style.transform = "translateX(0px)";
         }, 3100);
 
-        // Repeat after 8 seconds
+        // repeat after 10s total (≈8s pause)
         setTimeout(loop, 10000);
     }
 
-    // initial start after typewriter finishes
+    // initial start ~4s after typewriter begins
     setTimeout(loop, 4000);
 }
 
+/* ============================================================
+   DOMINANT COLOR EXTRACTION + ACCENT APPLICATION
+============================================================ */
+
+// WebGL uniform handles (set in initWebGL)
+let gl = null;
+let rtaProgram = null;
+let positionBuffer = null;
+let uColor1Loc = null;
+let uColor2Loc = null;
+let uResolutionLoc = null;
+
+const progressBarEl = document.getElementById("progress");
+
+// Extract a simple average color from the artwork
+function extractDominantColor(imgEl, callback) {
+    if (!USE_ACCENT_COLOR) {
+        return callback(255,255,255); // Force white when disabled
+    }
+
+    if (!imgEl || !imgEl.complete || !imgEl.naturalWidth) {
+        return callback(255,255,255);
+    }
+
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    const size = 32;
+
+    canvas.width = size;
+    canvas.height = size;
+
+    try {
+        ctx.drawImage(imgEl, 0, 0, size, size);
+    } catch (e) {
+        return callback(255,255,255);
+    }
+
+    const imgData = ctx.getImageData(0, 0, size, size).data;
+    let r = 0, g = 0, b = 0, count = 0;
+
+    for (let i = 0; i < imgData.length; i += 4) {
+        const alpha = imgData[i + 3];
+        if (alpha < 10) continue;
+
+        const R = imgData[i];
+        const G = imgData[i + 1];
+        const B = imgData[i + 2];
+
+        // Skip near-black pixels entirely
+        if (R + G + B < 60) continue;
+
+        r += R; g += G; b += B;
+        count++;
+    }
+
+    if (count === 0) return callback(255,255,255);
+
+    r = Math.round(r / count);
+    g = Math.round(g / count);
+    b = Math.round(b / count);
+
+    const DARK_THRESHOLD = 120;
+    if (r + g + b < DARK_THRESHOLD) {
+        return callback(255,255,255);
+    }
+
+    callback(r, g, b);
+}
+
+
+
+// Apply accent color → white in both RTA + progress bar
+function setAccentColor(r, g, b) {
+    // clamp-ish
+    r = Math.min(255, Math.max(0, r));
+    g = Math.min(255, Math.max(0, g));
+    b = Math.min(255, Math.max(0, b));
+
+    // Progress bar gradient + glow
+    if (progressBarEl) {
+        progressBarEl.style.background =
+            `linear-gradient(90deg, rgb(${r},${g},${b}), #ffffff)`;
+        progressBarEl.style.boxShadow =
+            `0 0 14px rgba(${r},${g},${b},0.7)`;
+    }
+
+    // RTA gradient (primary → white)
+    if (gl && rtaProgram && uColor1Loc && uColor2Loc) {
+        gl.useProgram(rtaProgram);
+        gl.uniform3f(uColor1Loc, r / 255, g / 255, b / 255);  // primary
+        gl.uniform3f(uColor2Loc, 1.0, 1.0, 1.0);              // white
+    }
+}
+
+// Fallback accent if no artwork
+function setDefaultAccent() {
+    setAccentColor(255, 255, 255); // just white → white
+}
 
 /* ============================================================
    TRACK MANAGEMENT
@@ -389,21 +492,37 @@ function fadeOutThenIn(data) {
 
         }, 250);
 
-        /* ARTWORK FLIP */
+        /* ARTWORK FLIP + COLOR EXTRACTION */
         const inner = document.getElementById("artwork-inner");
         const front = document.getElementById("art-front");
         const back  = document.getElementById("art-back");
-        const art =
+        const artData =
             (data.art && data.art.length > 50)
                 ? "data:image/png;base64," + data.art
                 : "";
 
+        if (!artData) {
+            setDefaultAccent();
+        }
+
         if (showingFront) {
-            back.src = art;
+            // We are currently showing FRONT → load new art into BACK
+            back.onload = () => {
+                extractDominantColor(back, (r,g,b) => setAccentColor(r,g,b));
+                back.onload = null; // avoid double-calls
+            };
+            back.src = artData || back.src;
+
             inner.classList.add("flip");
             showingFront = false;
         } else {
-            front.src = art;
+            // We are showing BACK → load new art into FRONT
+            front.onload = () => {
+                extractDominantColor(front, (r,g,b) => setAccentColor(r,g,b));
+                front.onload = null;
+            };
+            front.src = artData || front.src;
+
             inner.classList.remove("flip");
             showingFront = true;
         }
@@ -413,40 +532,76 @@ function fadeOutThenIn(data) {
 }
 
 /* ============================================================
-   RTA + MAIN LOOP
+   RTA + MAIN LOOP (with gradient accent shader)
 ============================================================ */
 
 const NUM_BARS = 50;
 let smoothedBands = new Array(NUM_BARS).fill(0);
 
 const rtaCanvas = document.getElementById("rta");
-let gl = rtaCanvas.getContext("webgl", { alpha: true, antialias: true });
-let rtaProgram = null;
-let positionBuffer = null;
 
-function createShader(gl, type, src) {
-    const s = gl.createShader(type);
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
+function createShader(glCtx, type, src) {
+    const s = glCtx.createShader(type);
+    glCtx.shaderSource(s, src);
+    glCtx.compileShader(s);
+    if (!glCtx.getShaderParameter(s, glCtx.COMPILE_STATUS)) {
+        console.error("Shader compile error:", glCtx.getShaderInfoLog(s));
+    }
     return s;
 }
 
-function createProgram(gl, vs, fs) {
-    const p = gl.createProgram();
-    gl.attachShader(p, createShader(gl, gl.VERTEX_SHADER, vs));
-    gl.attachShader(p, createShader(gl, gl.FRAGMENT_SHADER, fs));
-    gl.linkProgram(p);
+function createProgram(glCtx, vs, fs) {
+    const p = glCtx.createProgram();
+    glCtx.attachShader(p, createShader(glCtx, glCtx.VERTEX_SHADER, vs));
+    glCtx.attachShader(p, createShader(glCtx, glCtx.FRAGMENT_SHADER, fs));
+    glCtx.linkProgram(p);
+    if (!glCtx.getProgramParameter(p, glCtx.LINK_STATUS)) {
+        console.error("Program link error:", glCtx.getProgramInfoLog(p));
+    }
     return p;
 }
 
 function initWebGL() {
-    if (!gl) return;
-    const vs = `attribute vec2 a_position; void main(){gl_Position=vec4(a_position,0.0,1.0);} `;
-    const fs = `precision mediump float; void main(){gl_FragColor=vec4(1.0,1.0,1.0,1.0);} `;
+    gl = rtaCanvas.getContext("webgl", { alpha: true, antialias: true });
+    if (!gl) {
+        console.warn("WebGL not available.");
+        return;
+    }
+
+    const vs = `
+        attribute vec2 a_position;
+        void main(){
+            gl_Position = vec4(a_position, 0.0, 1.0);
+        }
+    `;
+    const fs = `
+        precision mediump float;
+        uniform vec3 uColor1;
+        uniform vec3 uColor2;
+        uniform vec2 uResolution;
+
+        void main(){
+            float t = gl_FragCoord.y / uResolution.y;
+            vec3 color = mix(uColor1, uColor2, t);
+            gl_FragColor = vec4(color, 1.0);
+        }
+    `;
+
     rtaProgram = createProgram(gl, vs, fs);
     positionBuffer = gl.createBuffer();
     gl.viewport(0, 0, 1920, 1080);
     gl.clearColor(0,0,0,0);
+
+    uColor1Loc = gl.getUniformLocation(rtaProgram, "uColor1");
+    uColor2Loc = gl.getUniformLocation(rtaProgram, "uColor2");
+    uResolutionLoc = gl.getUniformLocation(rtaProgram, "uResolution");
+
+    gl.useProgram(rtaProgram);
+    gl.uniform2f(uResolutionLoc, rtaCanvas.width, rtaCanvas.height);
+
+    // default accent (white → white) until artwork loads
+    gl.uniform3f(uColor1Loc, 1.0, 1.0, 1.0);
+    gl.uniform3f(uColor2Loc, 1.0, 1.0, 1.0);
 }
 initWebGL();
 
@@ -465,7 +620,7 @@ function connectRTA() {
 connectRTA();
 
 function drawRTA() {
-    if (!gl) return;
+    if (!gl || !rtaProgram) return;
 
     const verts = [];
     const barWidth = 2 / NUM_BARS;
@@ -515,7 +670,7 @@ function animate() {
         new Date(safeRemaining * 1000).toISOString().substring(14,19);
 
     const pct = total > 0 ? (safeElapsed/total)*100 : 0;
-    document.getElementById("progress").style.width = pct + "%";
+    progressBarEl.style.width = pct + "%";
 
     drawRTA();
     requestAnimationFrame(animate);
